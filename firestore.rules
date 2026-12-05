@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signedIn(){return request.auth != null;}
+  function userDoc(){return get(/databases/$(database)/documents/users/$(request.auth.uid));}
+  function role(){return signedIn() && userDoc().data.role;}
+  function isAdmin(){return signedIn() && role() in ['admin','superAdmin'];}
+  function isSuper(){return signedIn() && role() == 'superAdmin';}
+  function isTeacher(){return signedIn() && role() == 'teacher';}
+  function isStudent(){return signedIn() && role() == 'student';}
+  match /users/{uid} {
+   allow read: if signedIn() && (request.auth.uid==uid || isAdmin());
+   allow create,delete: if false;
+   allow update: if signedIn() && request.auth.uid==uid
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','photoUrl','contactEmail','updatedAt']);
+  }
+  match /students/{id} {
+   allow read: if isAdmin() || (isStudent() && resource.data.authUid==request.auth.uid) ||
+    (isTeacher() && resource.data.gradeId in userDoc().data.assignedGrades);
+   allow write: if isAdmin();
+  }
+  match /registrationRequests/{id} {
+   allow read,update,delete: if isAdmin();
+   allow create: if false;
+  }
+  match /privateAnswerKeys/{id} {allow read,write: if false;}
+  match /quizAttempts/{id} {allow read: if isAdmin() || (signedIn() && resource.data.studentUid==request.auth.uid);allow write:if false;}
+  match /studentPoints/{uid} {allow read: if signedIn() && (request.auth.uid==uid || isAdmin());allow write:if false;}
+  match /studentProgress/{id} {allow read: if isAdmin() || (signedIn() && resource.data.studentUid==request.auth.uid);allow write:if false;}
+  match /leaderboard/{id} {allow read: if signedIn();allow write:if false;}
+  match /grades/{id} {allow read:if signedIn();allow write:if isAdmin();}
+  match /subjects/{id} {allow read:if signedIn();allow write:if isAdmin();}
+  match /gradeSubjects/{id} {allow read:if signedIn();allow write:if isAdmin();}
+  match /chapters/{id} {allow read:if signedIn();allow write:if isAdmin();}
+  match /lessons/{id} {allow read:if signedIn() && resource.data.published==true;allow write:if isAdmin();}
+  match /activities/{id} {
+   allow read:if signedIn() && resource.data.published==true;
+   allow write:if isAdmin();
+   match /questions/{qid} {allow read:if signedIn();allow write:if isAdmin();}
+  }
+  match /announcements/{id} {allow read:if signedIn();allow write:if isAdmin();}
+  match /applicationSettings/{id} {allow read:if signedIn();allow write:if isSuper();}
+  match /auditLogs/{id} {allow read:if isAdmin();allow write:if false;}
+  match /studentAssignments/{id} {allow read:if signedIn() && resource.data.studentUid==request.auth.uid;allow write:if isAdmin();}
+  match /{document=**} {allow read,write:if false;}
+ }
+}

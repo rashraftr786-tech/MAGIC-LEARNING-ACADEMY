@@ -2,10 +2,8 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
-const base = "/MAGIC-LEARNING-ACADEMY/";
-
 export default defineConfig({
-  base,
+  base: "/",
   plugins: [
     react(),
     VitePWA({
@@ -17,8 +15,8 @@ export default defineConfig({
         theme_color: "#24115f",
         background_color: "#f5f2ff",
         display: "standalone",
-        start_url: base,
-        scope: base
+        start_url: "/",
+        scope: "/"
       }
     })
   ]

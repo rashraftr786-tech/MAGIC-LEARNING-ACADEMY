@@ -4,7 +4,7 @@ All timestamps are server-generated where possible. IDs are stable document IDs;
 
 - `users/{uid}`: role, displayName, active, optional contactEmail/photoUrl. Role changes are trusted-admin only.
 - `students/{studentDocId}`: authUid, studentId, displayName, gradeId, guardianName, contact, photo metadata, active, registrationStatus, pinHash. Never expose pinHash in user-facing projections.
-- `registrationRequests/{requestId}`: applicant and guardian fields, requested grade, status, reference, createdAt, reviewedBy/reviewedAt.
+- `registrationRequests/{requestId}`: public registration submission with exactly `fullName`, `guardianName`, `mobile`, `gradeId`, `address`, `schoolName`, `schoolAddress`, `status` (`pending`), `reference`, and `createdAt`. Client creation is validated by Firestore Rules; reads and review updates are admin-only.
 - `grades/{gradeId}`: label, enabled, order.
 - `subjects/{subjectId}`: name, icon, accent, enabled.
 - `gradeSubjects/{mappingId}`: gradeId, subjectId, subjectName, enabled.

@@ -5,7 +5,13 @@ import {
   UserPlus,
   ArrowLeft,
   Eye,
-  EyeOff
+  EyeOff,
+  Activity,
+  Download,
+  RefreshCw,
+  CheckCircle,
+  AlertTriangle,
+  XCircle
 } from "lucide-react";
 
 import {
@@ -14,12 +20,80 @@ import {
   sendPasswordResetEmail
 } from "firebase/auth";
 
-import { auth } from "../lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
+
+import {
+  auth,
+  db,
+  firebaseConfigured,
+  firebaseProjectId,
+  missingFirebaseConfig,
+  appCheckConfigured,
+  appCheck
+} from "../lib/firebase";
+
 import { studentLogin, submitRegistration } from "../lib/api";
 import { Page } from "../components/Shell";
 import { GRADES } from "../types";
 
-type Mode = "home" | "student" | "admin" | "signup" | "forgot";
+type Mode = "home" | "student" | "admin" | "signup" | "forgot" | "diagnostics";
+
+type TestStatus = "PASS" | "FAIL" | "WARNING" | "NOT TESTED";
+
+type DiagnosticResult = {
+  name: string;
+  status: TestStatus;
+  details: string;
+};
+
+const EXPECTED_PROJECT_ID = "magic-learning-academy";
+
+function explainAuthError(code: string): string {
+  const explanations: Record<string, string> = {
+    "auth/invalid-credential":
+      "Firebase rejected the supplied login credentials. Check the email and password. Firebase may use this same error for several credential problems, so it cannot always identify the exact cause.",
+
+    "auth/user-not-found":
+      "No matching Firebase Authentication account was found.",
+
+    "auth/wrong-password":
+      "The password was rejected. Check the password and try again.",
+
+    "auth/invalid-email":
+      "The email address format is invalid.",
+
+    "auth/user-disabled":
+      "This Firebase Authentication account has been disabled.",
+
+    "auth/too-many-requests":
+      "Too many attempts were made. Wait before trying again.",
+
+    "auth/network-request-failed":
+      "The browser could not complete the request. Check your internet connection.",
+
+    "auth/unauthorized-domain":
+      "This website domain is not authorized in Firebase Authentication settings.",
+
+    "auth/operation-not-allowed":
+      "Email/password authentication may not be enabled in Firebase Authentication.",
+
+    "auth/api-key-not-valid":
+      "The Firebase API key is invalid or does not belong to the configured project.",
+
+    "auth/app-not-authorized":
+      "The application is not authorized to use this Firebase project."
+  };
+
+  return explanations[code] ||
+    "No specific explanation is available for this error. Check the error code and Firebase configuration.";
+}
+
+function StatusIcon({ status }: { status: TestStatus }) {
+  if (status === "PASS") return <CheckCircle size={19} />;
+  if (status === "WARNING") return <AlertTriangle size={19} />;
+  if (status === "FAIL") return <XCircle size={19} />;
+  return <Activity size={19} />;
+}
 
 export default function Welcome() {
   const [mode, setMode] = useState<Mode>("home");
@@ -32,6 +106,11 @@ export default function Welcome() {
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
 
+  const [lastAuthError, setLastAuthError] = useState("");
+  const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
+  const [testing, setTesting] = useState(false);
+  const [diagnosticTime, setDiagnosticTime] = useState("");
+
   const update = (key: string, value: string) => {
     setForm(previous => ({ ...previous, [key]: value }));
   };
@@ -43,21 +122,229 @@ export default function Welcome() {
     try {
       await fn();
     } catch (error: unknown) {
-      console.error("Academy authentication error:", error);
+      console.error("Academy operation error:", error);
 
       const firebaseError = error as {
         code?: string;
         message?: string;
       };
 
+      const code = firebaseError.code || "unknown";
+
+      if (code.startsWith("auth/")) {
+        setLastAuthError(code);
+      }
+
       setMsg(
         firebaseError.code
-          ? `Authentication error: ${firebaseError.code}`
+          ? `Error: ${firebaseError.code} — ${
+              code.startsWith("auth/")
+                ? explainAuthError(code)
+                : firebaseError.message || "Please try again."
+            }`
           : firebaseError.message || "Something went wrong. Please try again."
       );
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runDiagnostics() {
+    setTesting(true);
+    setDiagnostics([]);
+
+    const results: DiagnosticResult[] = [];
+
+    const add = (
+      name: string,
+      status: TestStatus,
+      details: string
+    ) => {
+      results.push({ name, status, details });
+      setDiagnostics([...results]);
+    };
+
+    // 1. Firebase configuration
+    if (firebaseConfigured) {
+      add(
+        "Firebase configuration",
+        "PASS",
+        "Required Firebase configuration values are present."
+      );
+    } else {
+      add(
+        "Firebase configuration",
+        "FAIL",
+        `Missing configuration values: ${missingFirebaseConfig.join(", ")}. Check GitHub repository secrets and the deployment workflow.`
+      );
+    }
+
+    // 2. Expected Firebase project
+    if (firebaseProjectId === EXPECTED_PROJECT_ID) {
+      add(
+        "Firebase project ID",
+        "PASS",
+        `Connected configuration identifies the expected project: ${EXPECTED_PROJECT_ID}.`
+      );
+    } else {
+      add(
+        "Firebase project ID",
+        "FAIL",
+        `Expected ${EXPECTED_PROJECT_ID}, but the configured project ID is ${firebaseProjectId || "empty"}. Check the VITE_FIREBASE_PROJECT_ID secret.`
+      );
+    }
+
+    // 3. Authentication initialization
+    if (auth) {
+      add(
+        "Authentication initialization",
+        "PASS",
+        "Firebase Authentication has been initialized in this application."
+      );
+    } else {
+      add(
+        "Authentication initialization",
+        "FAIL",
+        "Authentication is unavailable because Firebase has not initialized correctly."
+      );
+    }
+
+    // 4. Internet connection
+    if (navigator.onLine) {
+      add(
+        "Browser network status",
+        "PASS",
+        "The browser reports that an internet connection is available. This does not guarantee that Firebase services are reachable."
+      );
+    } else {
+      add(
+        "Browser network status",
+        "FAIL",
+        "The browser reports that the device is offline. Check Wi-Fi or mobile data."
+      );
+    }
+
+    // 5. App Check
+    if (appCheckConfigured && appCheck) {
+      add(
+        "App Check client configuration",
+        "PASS",
+        "An App Check provider has been configured in the application. This does not verify server-side enforcement or token acceptance."
+      );
+    } else {
+      add(
+        "App Check client configuration",
+        "WARNING",
+        "The App Check provider is not initialized. Check the reCAPTCHA Enterprise site key if this application uses App Check. This alone does not prove that email/password login is failing."
+      );
+    }
+
+    // 6. Last authentication error
+    if (lastAuthError) {
+      add(
+        "Latest authentication attempt",
+        "FAIL",
+        `${lastAuthError}: ${explainAuthError(lastAuthError)}`
+      );
+    } else {
+      add(
+        "Latest authentication attempt",
+        "NOT TESTED",
+        "No authentication error has been recorded during this page session. Try signing in to capture an actual error."
+      );
+    }
+
+    // 7. Firestore profile
+    if (auth?.currentUser && db) {
+      try {
+        const snapshot = await getDoc(
+          doc(db, "users", auth.currentUser.uid)
+        );
+
+        if (!snapshot.exists()) {
+          add(
+            "Firestore user profile",
+            "FAIL",
+            "Authentication is active, but users/{uid} does not exist for the signed-in account. An administrator must create the correct user profile."
+          );
+        } else {
+          const profile = snapshot.data();
+          const role = profile.role;
+
+          if (typeof role === "string" && role.trim()) {
+            add(
+              "Firestore user profile",
+              "PASS",
+              `The signed-in account has a user profile and a role field (${role}).`
+            );
+          } else {
+            add(
+              "Firestore user profile",
+              "WARNING",
+              "The profile exists, but its role field is missing or empty."
+            );
+          }
+        }
+      } catch (error: unknown) {
+        const firestoreError = error as { code?: string };
+
+        add(
+          "Firestore user profile",
+          "WARNING",
+          `The profile could not be checked. ${
+            firestoreError.code || "Firestore access was unsuccessful."
+          } Check Firestore security rules and permissions.`
+        );
+      }
+    } else {
+      add(
+        "Firestore user profile",
+        "NOT TESTED",
+        "No signed-in account is available. Profile and role checks require a successful login."
+      );
+    }
+
+    // 8. Explain what this test cannot establish
+    add(
+      "Firebase service verification",
+      "NOT TESTED",
+      "This tester does not perform a fake login or modify Firebase data. A successful configuration check does not prove that Firebase Authentication will accept a particular account's credentials."
+    );
+
+    setDiagnosticTime(new Date().toLocaleString());
+    setTesting(false);
+  }
+
+  function downloadReport() {
+    const report = [
+      "MAGIC LEARNING ACADEMY",
+      "SYSTEM DIAGNOSTIC REPORT",
+      "----------------------------------------",
+      `Date: ${diagnosticTime || new Date().toLocaleString()}`,
+      `Project: ${firebaseProjectId || "Not configured"}`,
+      `Browser online: ${navigator.onLine ? "Yes" : "No"}`,
+      "",
+      ...diagnostics.map(
+        item =>
+          `[${item.status}] ${item.name}\n${item.details}\n`
+      ),
+      "",
+      "SECURITY NOTE:",
+      "This report does not contain passwords, API keys, student records or personal account details."
+    ].join("\n");
+
+    const blob = new Blob([report], {
+      type: "text/plain;charset=utf-8"
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "Magic-Academy-Diagnostic-Report.txt";
+    link.click();
+
+    URL.revokeObjectURL(url);
   }
 
   const back = () => {
@@ -124,13 +411,150 @@ export default function Welcome() {
                 <UserPlus /> STUDENT SIGN UP
               </button>
 
+              <button
+                className="btn ghost full"
+                onClick={() => {
+                  setMsg("");
+                  setMode("diagnostics");
+                  runDiagnostics();
+                }}
+              >
+                <Activity size={19} /> SYSTEM DIAGNOSTICS
+              </button>
+
               <p className="tiny muted">
                 A safe, joyful place to learn every day.
               </p>
             </>
           )}
 
-          {mode !== "home" && (
+          {mode === "diagnostics" && (
+            <>
+              <button className="btn ghost" onClick={back}>
+                <ArrowLeft size={18} /> BACK
+              </button>
+
+              <h2>
+                <Activity
+                  size={23}
+                  style={{ verticalAlign: "middle", marginRight: 7 }}
+                />
+                Academy System Tester
+              </h2>
+
+              <p className="muted">
+                Check the application's configuration and identify
+                possible causes of login problems.
+              </p>
+
+              <div
+                style={{
+                  padding: 13,
+                  borderRadius: 13,
+                  background: "#eee9ff",
+                  marginBottom: 15,
+                  fontSize: ".85rem"
+                }}
+              >
+                <strong>Project:</strong>{" "}
+                {firebaseProjectId || "Not configured"}
+                <br />
+                <strong>Last test:</strong>{" "}
+                {diagnosticTime || "Running tests…"}
+              </div>
+
+              {testing && (
+                <p className="muted">
+                  <RefreshCw
+                    size={17}
+                    style={{
+                      verticalAlign: "middle",
+                      marginRight: 7
+                    }}
+                  />
+                  Running system checks…
+                </p>
+              )}
+
+              {diagnostics.map((item, index) => (
+                <div
+                  key={`${item.name}-${index}`}
+                  style={{
+                    padding: 13,
+                    margin: "10px 0",
+                    borderRadius: 13,
+                    background:
+                      item.status === "PASS"
+                        ? "#e7f8ef"
+                        : item.status === "FAIL"
+                          ? "#fff0ed"
+                          : item.status === "WARNING"
+                            ? "#fff6df"
+                            : "#f0edfa",
+                    color:
+                      item.status === "PASS"
+                        ? "#176447"
+                        : item.status === "FAIL"
+                          ? "#a13c2f"
+                          : item.status === "WARNING"
+                            ? "#805b16"
+                            : "#62547e"
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontWeight: 900,
+                      fontSize: ".9rem"
+                    }}
+                  >
+                    <StatusIcon status={item.status} />
+                    <span style={{ flex: 1 }}>{item.name}</span>
+                    <small>{item.status}</small>
+                  </div>
+
+                  <p
+                    style={{
+                      margin: "8px 0 0",
+                      fontSize: ".83rem",
+                      lineHeight: 1.5
+                    }}
+                  >
+                    {item.details}
+                  </p>
+                </div>
+              ))}
+
+              <button
+                className="btn primary full"
+                disabled={testing}
+                onClick={runDiagnostics}
+              >
+                <RefreshCw size={18} />
+                {testing ? "TESTING…" : "RUN TESTS AGAIN"}
+              </button>
+
+              <button
+                className="btn secondary full"
+                disabled={testing || diagnostics.length === 0}
+                onClick={downloadReport}
+              >
+                <Download size={18} />
+                DOWNLOAD DIAGNOSTIC REPORT
+              </button>
+
+              <p className="tiny muted">
+                Note: A configuration test cannot confirm whether a
+                particular password is correct. Firebase may also
+                return a general invalid-credential error for several
+                different credential problems.
+              </p>
+            </>
+          )}
+
+          {mode !== "home" && mode !== "diagnostics" && (
             <>
               <button className="btn ghost" onClick={back}>
                 <ArrowLeft size={18} /> BACK
@@ -322,7 +746,6 @@ export default function Welcome() {
                   </p>
 
                   <div className="form-grid">
-
                     {[
                       "fullName",
                       "guardianName",
@@ -346,9 +769,7 @@ export default function Welcome() {
                         <input
                           type="text"
                           value={form[key] || ""}
-                          onChange={e =>
-                            update(key, e.target.value)
-                          }
+                          onChange={e => update(key, e.target.value)}
                           required
                           maxLength={
                             key === "address" || key === "schoolAddress"
@@ -366,9 +787,7 @@ export default function Welcome() {
 
                       <select
                         value={form.gradeId || ""}
-                        onChange={e =>
-                          update("gradeId", e.target.value)
-                        }
+                        onChange={e => update("gradeId", e.target.value)}
                       >
                         <option value="">Select class</option>
 
@@ -379,7 +798,6 @@ export default function Welcome() {
                         ))}
                       </select>
                     </label>
-
                   </div>
 
                   <button
@@ -398,9 +816,7 @@ export default function Welcome() {
                         ];
 
                         if (
-                          required.some(
-                            key => !form[key]?.trim()
-                          )
+                          required.some(key => !form[key]?.trim())
                         ) {
                           throw new Error(
                             "Please complete all seven required fields."
@@ -433,14 +849,12 @@ export default function Welcome() {
               )}
 
               {msg && (
-                <div className="notice" role="status">
+                <div className="notice error" role="alert">
                   {msg}
                 </div>
               )}
-
             </>
           )}
-
         </div>
       </section>
     </Page>

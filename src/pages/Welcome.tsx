@@ -23,27 +23,19 @@ type Mode = "home" | "student" | "admin" | "signup" | "forgot";
 
 export default function Welcome() {
   const [mode, setMode] = useState<Mode>("home");
-
   const [studentId, setStudentId] = useState("");
   const [pin, setPin] = useState("");
-
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-
   const [form, setForm] = useState<Record<string, string>>({});
 
   const update = (key: string, value: string) => {
-    setForm(previous => ({
-      ...previous,
-      [key]: value
-    }));
+    setForm(previous => ({ ...previous, [key]: value }));
   };
 
-  // Central error handling with Firebase error codes
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
     setMsg("");
@@ -53,24 +45,16 @@ export default function Welcome() {
     } catch (error: unknown) {
       console.error("Academy authentication error:", error);
 
-      if (
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error
-      ) {
-        const firebaseError = error as {
-          code: string;
-          message?: string;
-        };
+      const firebaseError = error as {
+        code?: string;
+        message?: string;
+      };
 
-        setMsg(
-          `Authentication error: ${firebaseError.code}`
-        );
-      } else if (error instanceof Error) {
-        setMsg(error.message);
-      } else {
-        setMsg("Something went wrong. Please try again.");
-      }
+      setMsg(
+        firebaseError.code
+          ? `Authentication error: ${firebaseError.code}`
+          : firebaseError.message || "Something went wrong. Please try again."
+      );
     } finally {
       setBusy(false);
     }
@@ -93,10 +77,7 @@ export default function Welcome() {
 
         <div className="hero-copy">
           <div className="lion">🦁</div>
-
-          <p className="kicker">
-            YOUR ADVENTURE STARTS HERE
-          </p>
+          <p className="kicker">YOUR ADVENTURE STARTS HERE</p>
 
           <h1>
             MAGIC <span>LEARNING</span>
@@ -115,11 +96,9 @@ export default function Welcome() {
 
         <div className="auth-card glass">
 
-          {/* HOME */}
           {mode === "home" && (
             <>
               <h2>Welcome, Explorer!</h2>
-
               <p className="muted">
                 Choose your way into the learning world.
               </p>
@@ -153,21 +132,18 @@ export default function Welcome() {
 
           {mode !== "home" && (
             <>
-              <button
-                className="btn ghost"
-                onClick={back}
-              >
+              <button className="btn ghost" onClick={back}>
                 <ArrowLeft size={18} /> BACK
               </button>
 
               {/* STUDENT LOGIN */}
+
               {mode === "student" && (
                 <>
                   <h2>Student Login</h2>
 
                   <label>
                     Student ID
-
                     <input
                       value={studentId}
                       onChange={e => setStudentId(e.target.value)}
@@ -210,15 +186,10 @@ export default function Welcome() {
                         );
 
                         if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
+                          throw new Error("Firebase is not configured.");
                         }
 
-                        await signInWithCustomToken(
-                          auth,
-                          token
-                        );
+                        await signInWithCustomToken(auth, token);
                       })
                     }
                   >
@@ -235,13 +206,13 @@ export default function Welcome() {
               )}
 
               {/* ADMIN LOGIN */}
+
               {mode === "admin" && (
                 <>
                   <h2>Administrator Login</h2>
 
                   <label>
                     Email address
-
                     <input
                       type="email"
                       value={email}
@@ -253,7 +224,6 @@ export default function Welcome() {
 
                   <label>
                     Password
-
                     <input
                       type="password"
                       value={password}
@@ -269,9 +239,7 @@ export default function Welcome() {
                     onClick={() =>
                       run(async () => {
                         if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
+                          throw new Error("Firebase is not configured.");
                         }
 
                         await signInWithEmailAndPassword(
@@ -295,21 +263,20 @@ export default function Welcome() {
               )}
 
               {/* PASSWORD RECOVERY */}
+
               {mode === "forgot" && (
                 <>
                   <h2>Account Recovery</h2>
 
                   <p className="muted">
-                    For administrator password recovery,
-                    enter the email registered with Firebase.
-                    Student PIN recovery must be completed by
-                    the school administrator after identity
-                    verification.
+                    For administrator password recovery, enter the email
+                    registered with Firebase. Student PIN recovery must
+                    be completed by the school administrator after
+                    identity verification.
                   </p>
 
                   <label>
                     Administrator email
-
                     <input
                       type="email"
                       value={email}
@@ -324,9 +291,7 @@ export default function Welcome() {
                     onClick={() =>
                       run(async () => {
                         if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
+                          throw new Error("Firebase is not configured.");
                         }
 
                         await sendPasswordResetEmail(
@@ -346,13 +311,14 @@ export default function Welcome() {
               )}
 
               {/* STUDENT REGISTRATION */}
+
               {mode === "signup" && (
                 <>
                   <h2>Student Registration</h2>
 
                   <p className="muted">
-                    An administrator must approve your
-                    application before login is enabled.
+                    An administrator must approve your application
+                    before login is enabled.
                   </p>
 
                   <div className="form-grid">
@@ -375,4 +341,108 @@ export default function Welcome() {
                             schoolName: "School name",
                             schoolAddress: "School address"
                           } as Record<string, string>)[key]
-                       
+                        }
+
+                        <input
+                          type="text"
+                          value={form[key] || ""}
+                          onChange={e =>
+                            update(key, e.target.value)
+                          }
+                          required
+                          maxLength={
+                            key === "address" || key === "schoolAddress"
+                              ? 300
+                              : key === "mobile"
+                                ? 20
+                                : 120
+                          }
+                        />
+                      </label>
+                    ))}
+
+                    <label>
+                      Requested class
+
+                      <select
+                        value={form.gradeId || ""}
+                        onChange={e =>
+                          update("gradeId", e.target.value)
+                        }
+                      >
+                        <option value="">Select class</option>
+
+                        {GRADES.map(grade => (
+                          <option key={grade.id} value={grade.id}>
+                            {grade.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                  </div>
+
+                  <button
+                    disabled={busy}
+                    className="btn warm full"
+                    onClick={() =>
+                      run(async () => {
+                        const required = [
+                          "fullName",
+                          "guardianName",
+                          "mobile",
+                          "gradeId",
+                          "address",
+                          "schoolName",
+                          "schoolAddress"
+                        ];
+
+                        if (
+                          required.some(
+                            key => !form[key]?.trim()
+                          )
+                        ) {
+                          throw new Error(
+                            "Please complete all seven required fields."
+                          );
+                        }
+
+                        if (
+                          !/^\+?[0-9\s()-]{7,20}$/.test(
+                            form.mobile.trim()
+                          )
+                        ) {
+                          throw new Error(
+                            "Please enter a valid parent mobile number."
+                          );
+                        }
+
+                        const result = await submitRegistration(form);
+
+                        setMsg(
+                          `Application submitted. Reference: ${result.reference}. Approval is required before access is granted.`
+                        );
+
+                        setForm({});
+                      })
+                    }
+                  >
+                    {busy ? "Submitting…" : "SUBMIT REGISTRATION"}
+                  </button>
+                </>
+              )}
+
+              {msg && (
+                <div className="notice" role="status">
+                  {msg}
+                </div>
+              )}
+
+            </>
+          )}
+
+        </div>
+      </section>
+    </Page>
+  );
+}

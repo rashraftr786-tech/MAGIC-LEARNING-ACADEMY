@@ -1,5 +1,5 @@
 import { httpsCallable } from "firebase/functions";
-import { collection, getDocs, query, where, orderBy, limit } from "firebase/firestore";
+import { addDoc, collection, getDocs, query, where, orderBy, limit, serverTimestamp } from "firebase/firestore";
 import { db, functions } from "./firebase";
 import type { Lesson, Subject } from "../types";
 
@@ -8,8 +8,40 @@ export async function studentLogin(studentId:string,pin:string){
   const result=await callable<{studentId:string;pin:string},{token:string}>("studentLogin")({studentId,pin});
   return result.data.token;
 }
-export async function submitRegistration(payload:Record<string,unknown>){
-  return (await callable<Record<string,unknown>,{reference:string}>("submitRegistration")(payload)).data;
+export async function submitRegistration(payload:Record<string,unknown>):Promise<{reference:string}>{
+  if(!db) throw new Error("Firebase is not configured. Please try again later.");
+  const clean=(key:string,max:number)=>typeof payload[key]==="string"?(payload[key] as string).trim().slice(0,max):"";
+  const fullName=clean("fullName",120);
+  const guardianName=clean("guardianName",120);
+  const mobile=clean("mobile",20);
+  const gradeId=clean("gradeId",20);
+  const address=clean("address",300);
+  const schoolName=clean("schoolName",120);
+  const schoolAddress=clean("schoolAddress",300);
+  const allowedGrades=["nursery","lkg","ukg","1","2","3","4","5","6","7","8"];
+
+  if(fullName.length<2||guardianName.length<2||!/^\+?[0-9\s()-]{7,20}$/.test(mobile)||!allowedGrades.includes(gradeId)||address.length<3||schoolName.length<2||schoolAddress.length<3){
+    throw new Error("Please check all seven registration fields and enter valid details.");
+  }
+
+  const reference=`MLA-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2,8).toUpperCase()}`;
+  try {
+    await addDoc(collection(db,"registrationRequests"),{
+      fullName,guardianName,mobile,gradeId,address,schoolName,schoolAddress,
+      status:"pending",reference,createdAt:serverTimestamp()
+    });
+  } catch(error) {
+    const code=(error as {code?:string})?.code;
+    if(code==="permission-denied"){
+      throw new Error("Registration was blocked by Firestore Rules. Please publish the updated firestore.rules file in Firebase Console and try again.");
+    }
+    if(code==="unavailable"){
+      throw new Error("Could not connect to Firebase. Check your internet connection and try again.");
+    }
+    console.error("Student registration submission failed:",error);
+    throw new Error("Registration could not be submitted. Please try again. If the problem continues, contact the administrator.");
+  }
+  return {reference};
 }
 export async function signCloudinaryUpload(){
   return (await callable<Record<string,never>,{cloudName:string;apiKey:string;timestamp:number;signature:string;folder:string}>("createCloudinarySignature")({})).data;

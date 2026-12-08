@@ -239,7 +239,7 @@ export default function Welcome() {
       );
     }
 
-    // 6. Last authentication error
+    // 6. Latest authentication error
     if (lastAuthError) {
       add(
         "Latest authentication attempt",
@@ -254,57 +254,134 @@ export default function Welcome() {
       );
     }
 
-    // 7. Firestore profile
-    if (auth?.currentUser && db) {
+    // 7. Identify the exact signed-in account
+    const currentUser = auth?.currentUser ?? null;
+
+    if (currentUser) {
+      add(
+        "Current signed-in account",
+        "PASS",
+        `Email: ${currentUser.email || "Email not available"} | UID: ${currentUser.uid}. The profile check below uses this exact UID at users/${currentUser.uid}.`
+      );
+    } else {
+      add(
+        "Current signed-in account",
+        "NOT TESTED",
+        "There is no authenticated user in this browser session. Sign in first, then return to System Diagnostics. The tester will not assume which account you intended to use."
+      );
+    }
+
+    // 8. Check Firestore profile using the exact signed-in UID
+    if (currentUser && db) {
       try {
         const snapshot = await getDoc(
-          doc(db, "users", auth.currentUser.uid)
+          doc(db, "users", currentUser.uid)
         );
 
         if (!snapshot.exists()) {
           add(
             "Firestore user profile",
             "FAIL",
-            "Authentication is active, but users/{uid} does not exist for the signed-in account. An administrator must create the correct user profile."
+            `Firestore successfully answered that the document is absent at users/${currentUser.uid}. Compare this UID with the document ID in Firebase Console. This is a confirmed missing-document result, not a permission error.`
           );
         } else {
           const profile = snapshot.data();
-          const role = profile.role;
+          const role =
+            typeof profile.role === "string"
+              ? profile.role.trim()
+              : "";
 
-          if (typeof role === "string" && role.trim()) {
+          const validRoles = [
+            "admin",
+            "superAdmin",
+            "teacher",
+            "student"
+          ];
+
+          if (!role) {
             add(
               "Firestore user profile",
-              "PASS",
-              `The signed-in account has a user profile and a role field (${role}).`
+              "WARNING",
+              `The document exists at users/${currentUser.uid}, but its role field is missing or empty. Add the correct role to this profile.`
+            );
+          } else if (!validRoles.includes(role)) {
+            const lowerRole = role.toLowerCase();
+
+            if (lowerRole === "admin") {
+              add(
+                "Firestore user profile",
+                "WARNING",
+                `The document exists, but its role is "${role}". Your Firestore rules expect the exact lowercase value "admin". Change "Admin" to "admin" in this document.`
+              );
+            } else if (lowerRole === "superadmin") {
+              add(
+                "Firestore user profile",
+                "WARNING",
+                `The document exists, but its role is "${role}". Your Firestore rules expect the exact value "superAdmin" for this role.`
+              );
+            } else {
+              add(
+                "Firestore user profile",
+                "WARNING",
+                `The document exists, but role "${role}" is not recognized. Expected: admin, superAdmin, teacher or student.`
+              );
+            }
+          } else if (profile.active === false) {
+            add(
+              "Firestore user profile",
+              "WARNING",
+              `The document exists and role is "${role}", but active is false. Activate this profile if the account should be enabled.`
             );
           } else {
             add(
               "Firestore user profile",
-              "WARNING",
-              "The profile exists, but its role field is missing or empty."
+              "PASS",
+              `Profile found at users/${currentUser.uid}. Role: "${role}". Active: ${profile.active === true ? "true" : "not set"}. The document ID matches the signed-in UID.`
             );
           }
         }
       } catch (error: unknown) {
-        const firestoreError = error as { code?: string };
+        const firestoreError = error as {
+          code?: string;
+          message?: string;
+        };
 
-        add(
-          "Firestore user profile",
-          "WARNING",
-          `The profile could not be checked. ${
-            firestoreError.code || "Firestore access was unsuccessful."
-          } Check Firestore security rules and permissions.`
-        );
+        const code = firestoreError.code || "unknown";
+
+        if (code.includes("permission-denied")) {
+          add(
+            "Firestore user profile",
+            "FAIL",
+            `Firestore Rules denied the read for users/${currentUser.uid} (permission-denied). The tester cannot determine whether the document exists. Check that the signed-in user can read their own users/{uid} document. Do not create another profile just because of this error.`
+          );
+        } else if (
+          code.includes("unavailable") ||
+          code.includes("network")
+        ) {
+          add(
+            "Firestore user profile",
+            "WARNING",
+            `Firestore could not be reached (${code}). Check the connection and try again. This does not prove that the profile is missing.`
+          );
+        } else {
+          add(
+            "Firestore user profile",
+            "WARNING",
+            `The profile read failed with ${code}: ${firestoreError.message || "No further error message was provided."} The document's existence has not been established.`
+          );
+        }
       }
     } else {
       add(
         "Firestore user profile",
         "NOT TESTED",
-        "No signed-in account is available. Profile and role checks require a successful login."
+        currentUser
+          ? "Firestore is not initialized, so the profile cannot be checked."
+          : "No signed-in account is available. Sign in first; then run this test again."
       );
     }
 
-    // 8. Explain what this test cannot establish
+    // 9. Explain what this test cannot establish
     add(
       "Firebase service verification",
       "NOT TESTED",
@@ -330,7 +407,7 @@ export default function Welcome() {
       ),
       "",
       "SECURITY NOTE:",
-      "This report does not contain passwords, API keys, student records or personal account details."
+      "This report may contain the currently signed-in account email and UID to help compare the exact Firebase profile path. It never contains passwords, API keys or student records."
     ].join("\n");
 
     const blob = new Blob([report], {

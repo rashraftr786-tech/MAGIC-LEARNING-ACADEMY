@@ -20,7 +20,10 @@ import {
   sendPasswordResetEmail
 } from "firebase/auth";
 
-import { doc, getDoc } from "firebase/firestore";
+import {
+  doc,
+  getDocFromServer
+} from "firebase/firestore";
 
 import {
   auth,
@@ -32,13 +35,27 @@ import {
   appCheck
 } from "../lib/firebase";
 
-import { studentLogin, submitRegistration } from "../lib/api";
+import {
+  studentLogin,
+  submitRegistration
+} from "../lib/api";
+
 import { Page } from "../components/Shell";
 import { GRADES } from "../types";
 
-type Mode = "home" | "student" | "admin" | "signup" | "forgot" | "diagnostics";
+type Mode =
+  | "home"
+  | "student"
+  | "admin"
+  | "signup"
+  | "forgot"
+  | "diagnostics";
 
-type TestStatus = "PASS" | "FAIL" | "WARNING" | "NOT TESTED";
+type TestStatus =
+  | "PASS"
+  | "FAIL"
+  | "WARNING"
+  | "NOT TESTED";
 
 type DiagnosticResult = {
   name: string;
@@ -92,17 +109,22 @@ function StatusIcon({ status }: { status: TestStatus }) {
   if (status === "PASS") return <CheckCircle size={19} />;
   if (status === "WARNING") return <AlertTriangle size={19} />;
   if (status === "FAIL") return <XCircle size={19} />;
+
   return <Activity size={19} />;
 }
 
 export default function Welcome() {
   const [mode, setMode] = useState<Mode>("home");
+
   const [studentId, setStudentId] = useState("");
   const [pin, setPin] = useState("");
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
 
@@ -112,7 +134,10 @@ export default function Welcome() {
   const [diagnosticTime, setDiagnosticTime] = useState("");
 
   const update = (key: string, value: string) => {
-    setForm(previous => ({ ...previous, [key]: value }));
+    setForm(previous => ({
+      ...previous,
+      [key]: value
+    }));
   };
 
   async function run(fn: () => Promise<unknown>) {
@@ -160,11 +185,17 @@ export default function Welcome() {
       status: TestStatus,
       details: string
     ) => {
-      results.push({ name, status, details });
+      results.push({
+        name,
+        status,
+        details
+      });
+
       setDiagnostics([...results]);
     };
 
     // 1. Firebase configuration
+
     if (firebaseConfigured) {
       add(
         "Firebase configuration",
@@ -180,6 +211,7 @@ export default function Welcome() {
     }
 
     // 2. Expected Firebase project
+
     if (firebaseProjectId === EXPECTED_PROJECT_ID) {
       add(
         "Firebase project ID",
@@ -195,6 +227,7 @@ export default function Welcome() {
     }
 
     // 3. Authentication initialization
+
     if (auth) {
       add(
         "Authentication initialization",
@@ -210,6 +243,7 @@ export default function Welcome() {
     }
 
     // 4. Internet connection
+
     if (navigator.onLine) {
       add(
         "Browser network status",
@@ -225,6 +259,7 @@ export default function Welcome() {
     }
 
     // 5. App Check
+
     if (appCheckConfigured && appCheck) {
       add(
         "App Check client configuration",
@@ -240,6 +275,7 @@ export default function Welcome() {
     }
 
     // 6. Latest authentication error
+
     if (lastAuthError) {
       add(
         "Latest authentication attempt",
@@ -255,6 +291,7 @@ export default function Welcome() {
     }
 
     // 7. Identify the exact signed-in account
+
     const currentUser = auth?.currentUser ?? null;
 
     if (currentUser) {
@@ -271,10 +308,29 @@ export default function Welcome() {
       );
     }
 
-    // 8. Check Firestore profile using the exact signed-in UID
+    // 8. Verify Firestore database target
+
+    if (db && firebaseProjectId) {
+      add(
+        "Firestore database target",
+        "PASS",
+        `Firebase project: ${firebaseProjectId}. Database: (default). The following profile check uses a server-only read and bypasses the local cache.`
+      );
+    } else {
+      add(
+        "Firestore database target",
+        "FAIL",
+        "Firestore or Firebase project configuration is unavailable."
+      );
+    }
+
+    // 9. Check Firestore profile using server-only read
+
     if (currentUser && db) {
       try {
-        const snapshot = await getDoc(
+        const profilePath = `users/${currentUser.uid}`;
+
+        const snapshot = await getDocFromServer(
           doc(db, "users", currentUser.uid)
         );
 
@@ -282,10 +338,11 @@ export default function Welcome() {
           add(
             "Firestore user profile",
             "FAIL",
-            `Firestore successfully answered that the document is absent at users/${currentUser.uid}. Compare this UID with the document ID in Firebase Console. This is a confirmed missing-document result, not a permission error.`
+            `The Firestore server confirmed that the document does not exist at ${profilePath}. This result came directly from the server, not the local cache. Verify the project, database and document ID.`
           );
         } else {
           const profile = snapshot.data();
+
           const role =
             typeof profile.role === "string"
               ? profile.role.trim()
@@ -302,7 +359,7 @@ export default function Welcome() {
             add(
               "Firestore user profile",
               "WARNING",
-              `The document exists at users/${currentUser.uid}, but its role field is missing or empty. Add the correct role to this profile.`
+              `The document exists at ${profilePath}, but its role field is missing or empty. Add the correct role to this profile.`
             );
           } else if (!validRoles.includes(role)) {
             const lowerRole = role.toLowerCase();
@@ -336,7 +393,7 @@ export default function Welcome() {
             add(
               "Firestore user profile",
               "PASS",
-              `Profile found at users/${currentUser.uid}. Role: "${role}". Active: ${profile.active === true ? "true" : "not set"}. The document ID matches the signed-in UID.`
+              `Server confirmed profile at ${profilePath}. Role: "${role}". Active: ${profile.active === true ? "true" : "not set"}. The document ID matches the signed-in UID.`
             );
           }
         }
@@ -352,7 +409,7 @@ export default function Welcome() {
           add(
             "Firestore user profile",
             "FAIL",
-            `Firestore Rules denied the read for users/${currentUser.uid} (permission-denied). The tester cannot determine whether the document exists. Check that the signed-in user can read their own users/{uid} document. Do not create another profile just because of this error.`
+            `Firestore Rules denied the server read for users/${currentUser.uid} (permission-denied). The tester cannot determine whether the document exists. Check that the signed-in user can read their own users/{uid} document. Do not create another profile because of this error.`
           );
         } else if (
           code.includes("unavailable") ||
@@ -367,7 +424,7 @@ export default function Welcome() {
           add(
             "Firestore user profile",
             "WARNING",
-            `The profile read failed with ${code}: ${firestoreError.message || "No further error message was provided."} The document's existence has not been established.`
+            `The server profile read failed with ${code}: ${firestoreError.message || "No further error message was provided."} The document's existence has not been established.`
           );
         }
       }
@@ -381,7 +438,8 @@ export default function Welcome() {
       );
     }
 
-    // 9. Explain what this test cannot establish
+    // 10. Explain what this test cannot establish
+
     add(
       "Firebase service verification",
       "NOT TESTED",
@@ -441,7 +499,10 @@ export default function Welcome() {
 
         <div className="hero-copy">
           <div className="lion">🦁</div>
-          <p className="kicker">YOUR ADVENTURE STARTS HERE</p>
+
+          <p className="kicker">
+            YOUR ADVENTURE STARTS HERE
+          </p>
 
           <h1>
             MAGIC <span>LEARNING</span>
@@ -460,9 +521,12 @@ export default function Welcome() {
 
         <div className="auth-card glass">
 
+          {/* HOME */}
+
           {mode === "home" && (
             <>
               <h2>Welcome, Explorer!</h2>
+
               <p className="muted">
                 Choose your way into the learning world.
               </p>
@@ -505,16 +569,24 @@ export default function Welcome() {
             </>
           )}
 
+          {/* SYSTEM DIAGNOSTICS */}
+
           {mode === "diagnostics" && (
             <>
-              <button className="btn ghost" onClick={back}>
+              <button
+                className="btn ghost"
+                onClick={back}
+              >
                 <ArrowLeft size={18} /> BACK
               </button>
 
               <h2>
                 <Activity
                   size={23}
-                  style={{ verticalAlign: "middle", marginRight: 7 }}
+                  style={{
+                    verticalAlign: "middle",
+                    marginRight: 7
+                  }}
                 />
                 Academy System Tester
               </h2>
@@ -535,7 +607,13 @@ export default function Welcome() {
               >
                 <strong>Project:</strong>{" "}
                 {firebaseProjectId || "Not configured"}
+
                 <br />
+
+                <strong>Database:</strong> (default)
+
+                <br />
+
                 <strong>Last test:</strong>{" "}
                 {diagnosticTime || "Running tests…"}
               </div>
@@ -560,6 +638,7 @@ export default function Welcome() {
                     padding: 13,
                     margin: "10px 0",
                     borderRadius: 13,
+
                     background:
                       item.status === "PASS"
                         ? "#e7f8ef"
@@ -568,6 +647,7 @@ export default function Welcome() {
                           : item.status === "WARNING"
                             ? "#fff6df"
                             : "#f0edfa",
+
                     color:
                       item.status === "PASS"
                         ? "#176447"
@@ -588,7 +668,11 @@ export default function Welcome() {
                     }}
                   >
                     <StatusIcon status={item.status} />
-                    <span style={{ flex: 1 }}>{item.name}</span>
+
+                    <span style={{ flex: 1 }}>
+                      {item.name}
+                    </span>
+
                     <small>{item.status}</small>
                   </div>
 
@@ -610,7 +694,10 @@ export default function Welcome() {
                 onClick={runDiagnostics}
               >
                 <RefreshCw size={18} />
-                {testing ? "TESTING…" : "RUN TESTS AGAIN"}
+
+                {testing
+                  ? "TESTING…"
+                  : "RUN TESTS AGAIN"}
               </button>
 
               <button
@@ -631,9 +718,14 @@ export default function Welcome() {
             </>
           )}
 
+          {/* LOGIN, SIGNUP AND RECOVERY */}
+
           {mode !== "home" && mode !== "diagnostics" && (
             <>
-              <button className="btn ghost" onClick={back}>
+              <button
+                className="btn ghost"
+                onClick={back}
+              >
                 <ArrowLeft size={18} /> BACK
               </button>
 
@@ -645,6 +737,7 @@ export default function Welcome() {
 
                   <label>
                     Student ID
+
                     <input
                       value={studentId}
                       onChange={e => setStudentId(e.target.value)}
@@ -687,7 +780,9 @@ export default function Welcome() {
                         );
 
                         if (!auth) {
-                          throw new Error("Firebase is not configured.");
+                          throw new Error(
+                            "Firebase is not configured."
+                          );
                         }
 
                         await signInWithCustomToken(auth, token);
@@ -714,6 +809,7 @@ export default function Welcome() {
 
                   <label>
                     Email address
+
                     <input
                       type="email"
                       value={email}
@@ -725,6 +821,7 @@ export default function Welcome() {
 
                   <label>
                     Password
+
                     <input
                       type="password"
                       value={password}
@@ -740,7 +837,9 @@ export default function Welcome() {
                     onClick={() =>
                       run(async () => {
                         if (!auth) {
-                          throw new Error("Firebase is not configured.");
+                          throw new Error(
+                            "Firebase is not configured."
+                          );
                         }
 
                         await signInWithEmailAndPassword(
@@ -778,6 +877,7 @@ export default function Welcome() {
 
                   <label>
                     Administrator email
+
                     <input
                       type="email"
                       value={email}
@@ -792,7 +892,9 @@ export default function Welcome() {
                     onClick={() =>
                       run(async () => {
                         if (!auth) {
-                          throw new Error("Firebase is not configured.");
+                          throw new Error(
+                            "Firebase is not configured."
+                          );
                         }
 
                         await sendPasswordResetEmail(
@@ -846,10 +948,13 @@ export default function Welcome() {
                         <input
                           type="text"
                           value={form[key] || ""}
-                          onChange={e => update(key, e.target.value)}
+                          onChange={e =>
+                            update(key, e.target.value)
+                          }
                           required
                           maxLength={
-                            key === "address" || key === "schoolAddress"
+                            key === "address" ||
+                            key === "schoolAddress"
                               ? 300
                               : key === "mobile"
                                 ? 20
@@ -864,12 +969,17 @@ export default function Welcome() {
 
                       <select
                         value={form.gradeId || ""}
-                        onChange={e => update("gradeId", e.target.value)}
+                        onChange={e =>
+                          update("gradeId", e.target.value)
+                        }
                       >
                         <option value="">Select class</option>
 
                         {GRADES.map(grade => (
-                          <option key={grade.id} value={grade.id}>
+                          <option
+                            key={grade.id}
+                            value={grade.id}
+                          >
                             {grade.label}
                           </option>
                         ))}
@@ -893,7 +1003,9 @@ export default function Welcome() {
                         ];
 
                         if (
-                          required.some(key => !form[key]?.trim())
+                          required.some(
+                            key => !form[key]?.trim()
+                          )
                         ) {
                           throw new Error(
                             "Please complete all seven required fields."
@@ -910,7 +1022,8 @@ export default function Welcome() {
                           );
                         }
 
-                        const result = await submitRegistration(form);
+                        const result =
+                          await submitRegistration(form);
 
                         setMsg(
                           `Application submitted. Reference: ${result.reference}. Approval is required before access is granted.`
@@ -926,7 +1039,10 @@ export default function Welcome() {
               )}
 
               {msg && (
-                <div className="notice error" role="alert">
+                <div
+                  className="notice error"
+                  role="alert"
+                >
                   {msg}
                 </div>
               )}

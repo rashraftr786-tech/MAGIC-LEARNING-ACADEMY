@@ -124,6 +124,7 @@ function StatusIcon({ status }: { status: TestStatus }) {
 
 export default function Welcome() {
   const { profileError, firebaseUser, loading: authLoading } = useAuth();
+
   const [mode, setMode] = useState<Mode>("home");
 
   const [studentId, setStudentId] = useState("");
@@ -137,6 +138,10 @@ export default function Welcome() {
 
   const [msg, setMsg] = useState("");
   const [form, setForm] = useState<Record<string, string>>({});
+
+  // Registration success information
+  const [registrationReference, setRegistrationReference] = useState("");
+  const registrationLock = useRef(false);
 
   const [lastAuthError, setLastAuthError] = useState("");
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult[]>([]);
@@ -459,13 +464,15 @@ export default function Welcome() {
     }
 
     // 10. Independently compare the same document through Firestore REST.
-    // The ID token is used only in the Authorization header and is never logged,
-    // displayed, stored in React state, or included in the downloadable report.
+
     if (currentUser && app && firebaseProjectId) {
       try {
         const idToken = await currentUser.getIdToken();
+
         const documentName = `projects/${firebaseProjectId}/databases/(default)/documents/users/${currentUser.uid}`;
+
         const endpoint = `https://firestore.googleapis.com/v1/${documentName}`;
+
         const response = await fetch(endpoint, {
           method: "GET",
           headers: {
@@ -476,7 +483,11 @@ export default function Welcome() {
         });
 
         if (response.status === 200) {
-          const body = await response.json() as { name?: string; fields?: Record<string, unknown> };
+          const body = await response.json() as {
+            name?: string;
+            fields?: Record<string, unknown>;
+          };
+
           add(
             "Firestore REST profile comparison",
             "PASS",
@@ -489,14 +500,26 @@ export default function Welcome() {
             `Firestore REST API returned HTTP 404 for the same project, (default) database and UID. This independently reports that the requested document was not found. This does not create or modify data.`
           );
         } else if (response.status === 403) {
-          const errorBody = await response.json().catch(() => null) as { error?: { status?: string; message?: string } } | null;
+          const errorBody = await response.json().catch(() => null) as {
+            error?: {
+              status?: string;
+              message?: string;
+            };
+          } | null;
+
           add(
             "Firestore REST profile comparison",
             "WARNING",
             `Firestore REST API returned HTTP 403 (${errorBody?.error?.status || "PERMISSION_DENIED"}). The REST request was denied; this response does not establish whether the document exists. ${errorBody?.error?.message || ""}`
           );
         } else {
-          const errorBody = await response.json().catch(() => null) as { error?: { status?: string; message?: string } } | null;
+          const errorBody = await response.json().catch(() => null) as {
+            error?: {
+              status?: string;
+              message?: string;
+            };
+          } | null;
+
           add(
             "Firestore REST profile comparison",
             "WARNING",
@@ -504,7 +527,11 @@ export default function Welcome() {
           );
         }
       } catch (error: unknown) {
-        const restError = error as { name?: string; message?: string };
+        const restError = error as {
+          name?: string;
+          message?: string;
+        };
+
         add(
           "Firestore REST profile comparison",
           "WARNING",
@@ -571,16 +598,42 @@ export default function Welcome() {
   return (
     <Page>
       <section className="welcome-wrap">
+
         {profileError && (
-          <div className="notice error" role="alert" style={{ maxWidth: 680, margin: "0 auto 18px" }}>
-            <strong>Account authenticated, but profile verification failed.</strong>
+          <div
+            className="notice error"
+            role="alert"
+            style={{ maxWidth: 680, margin: "0 auto 18px" }}
+          >
+            <strong>
+              Account authenticated, but profile verification failed.
+            </strong>
+
             <p>{profileError}</p>
-            {firebaseUser?.uid && <p><strong>Authenticated UID:</strong> <code>{firebaseUser.uid}</code></p>}
-            <p>Do not create another Firebase account or change security rules based only on this message. Open System Diagnostics and compare this exact UID with the Firestore document ID.</p>
+
+            {firebaseUser?.uid && (
+              <p>
+                <strong>Authenticated UID:</strong>{" "}
+                <code>{firebaseUser.uid}</code>
+              </p>
+            )}
+
+            <p>
+              Do not create another Firebase account or change security
+              rules based only on this message. Open System Diagnostics
+              and compare this exact UID with the Firestore document ID.
+            </p>
           </div>
         )}
+
         {authLoading && (
-          <div className="notice" role="status" style={{ maxWidth: 680, margin: "0 auto 18px" }}>Checking your authenticated account and academy profile…</div>
+          <div
+            className="notice"
+            role="status"
+            style={{ maxWidth: 680, margin: "0 auto 18px" }}
+          >
+            Checking your authenticated account and academy profile…
+          </div>
         )}
 
         <div className="hero-orbs">
@@ -639,7 +692,11 @@ export default function Welcome() {
 
               <button
                 className="btn warm full"
-                onClick={() => setMode("signup")}
+                onClick={() => {
+                  setMsg("");
+                  setRegistrationReference("");
+                  setMode("signup");
+                }}
               >
                 <UserPlus /> STUDENT SIGN UP
               </button>
@@ -659,6 +716,79 @@ export default function Welcome() {
                 A safe, joyful place to learn every day.
               </p>
             </>
+          )}
+
+          {/* REGISTRATION SUCCESS SCREEN */}
+
+          {mode === "registration-success" && (
+            <div
+              className="registration-success"
+              role="status"
+              aria-live="polite"
+              style={{
+                textAlign: "center",
+                padding: "12px 4px"
+              }}
+            >
+              <CheckCircle
+                size={54}
+                style={{
+                  margin: "0 auto 12px",
+                  display: "block"
+                }}
+              />
+
+              <h2>Registration Submitted!</h2>
+
+              <p className="muted">
+                Your application has been received successfully.
+              </p>
+
+              <p>
+                Your application is now pending administrator approval.
+                Student login will be available only after approval.
+              </p>
+
+              <div
+                className="notice"
+                style={{
+                  margin: "20px 0",
+                  padding: 16,
+                  overflowWrap: "anywhere"
+                }}
+              >
+                <strong>Your Application Reference</strong>
+
+                <p
+                  style={{
+                    fontSize: "1.15rem",
+                    fontWeight: 900,
+                    marginBottom: 0,
+                    marginTop: 9,
+                    letterSpacing: ".5px"
+                  }}
+                >
+                  {registrationReference}
+                </p>
+              </div>
+
+              <p className="tiny muted">
+                Please keep this reference number safe. You may need it
+                when enquiring about your application.
+              </p>
+
+              <button
+                className="btn primary full"
+                onClick={() => {
+                  setMsg("");
+                  setForm({});
+                  setRegistrationReference("");
+                  setMode("home");
+                }}
+              >
+                RETURN TO WELCOME
+              </button>
+            </div>
           )}
 
           {/* SYSTEM DIAGNOSTICS */}
@@ -812,334 +942,353 @@ export default function Welcome() {
 
           {/* LOGIN, SIGNUP AND RECOVERY */}
 
-          {mode !== "home" && mode !== "diagnostics" && (
-            <>
-              <button
-                className="btn ghost"
-                onClick={back}
-              >
-                <ArrowLeft size={18} /> BACK
-              </button>
+          {mode !== "home" &&
+            mode !== "diagnostics" &&
+            mode !== "registration-success" && (
+              <>
+                <button
+                  className="btn ghost"
+                  onClick={back}
+                >
+                  <ArrowLeft size={18} /> BACK
+                </button>
 
-              {/* STUDENT LOGIN */}
+                {/* STUDENT LOGIN */}
 
-              {mode === "student" && (
-                <>
-                  <h2>Student Login</h2>
-
-                  <label>
-                    Student ID
-
-                    <input
-                      value={studentId}
-                      onChange={e => setStudentId(e.target.value)}
-                      autoComplete="username"
-                      placeholder="Enter your Student ID"
-                    />
-                  </label>
-
-                  <label>
-                    Student PIN
-
-                    <div className="input-wrap">
-                      <input
-                        value={pin}
-                        onChange={e => setPin(e.target.value)}
-                        type={show ? "text" : "password"}
-                        inputMode="numeric"
-                        autoComplete="current-password"
-                        placeholder="Enter your PIN"
-                      />
-
-                      <button
-                        className="eye"
-                        onClick={() => setShow(!show)}
-                        type="button"
-                      >
-                        {show ? <EyeOff /> : <Eye />}
-                      </button>
-                    </div>
-                  </label>
-
-                  <button
-                    disabled={busy || !studentId || !pin}
-                    className="btn primary full"
-                    onClick={() =>
-                      run(async () => {
-                        const token = await studentLogin(
-                          studentId.trim(),
-                          pin
-                        );
-
-                        if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
-                        }
-
-                        await signInWithCustomToken(auth, token);
-                      })
-                    }
-                  >
-                    {busy ? "Signing in…" : "SIGN IN"}
-                  </button>
-
-                  <button
-                    className="text-btn"
-                    onClick={() => setMode("forgot")}
-                  >
-                    Forgot PIN?
-                  </button>
-                </>
-              )}
-
-              {/* ADMIN LOGIN */}
-
-              {mode === "admin" && (
-                <>
-                  <h2>Administrator Login</h2>
-
-                  <label>
-                    Email address
-
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={e => setEmail(e.target.value)}
-                      autoComplete="username"
-                      placeholder="Admin email"
-                    />
-                  </label>
-
-                  <label>
-                    Password
-
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={e => setPassword(e.target.value)}
-                      autoComplete="current-password"
-                      placeholder="Password"
-                    />
-                  </label>
-
-                  <button
-                    disabled={busy || !email.trim() || !password}
-                    className="btn primary full"
-                    onClick={() =>
-                      run(async () => {
-                        if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
-                        }
-
-                        await signInWithEmailAndPassword(
-                          auth,
-                          email.trim().toLowerCase(),
-                          password
-                        );
-                      })
-                    }
-                  >
-                    {busy ? "Signing in…" : "SIGN IN"}
-                  </button>
-
-                  <button
-                    className="text-btn"
-                    onClick={() => setMode("forgot")}
-                  >
-                    Forgot Password?
-                  </button>
-                </>
-              )}
-
-              {/* PASSWORD RECOVERY */}
-
-              {mode === "forgot" && (
-                <>
-                  <h2>Account Recovery</h2>
-
-                  <p className="muted">
-                    For administrator password recovery, enter the email
-                    registered with Firebase. Student PIN recovery must
-                    be completed by the school administrator after
-                    identity verification.
-                  </p>
-
-                  <label>
-                    Administrator email
-
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={e => setEmail(e.target.value)}
-                      placeholder="Enter administrator email"
-                    />
-                  </label>
-
-                  <button
-                    disabled={busy || !email.trim()}
-                    className="btn primary full"
-                    onClick={() =>
-                      run(async () => {
-                        if (!auth) {
-                          throw new Error(
-                            "Firebase is not configured."
-                          );
-                        }
-
-                        await sendPasswordResetEmail(
-                          auth,
-                          email.trim().toLowerCase()
-                        );
-
-                        setMsg(
-                          "Password recovery email sent, if the account exists."
-                        );
-                      })
-                    }
-                  >
-                    SEND RESET EMAIL
-                  </button>
-                </>
-              )}
-
-              {/* STUDENT REGISTRATION */}
-
-              {mode === "signup" && (
-                <>
-                  <h2>Student Registration</h2>
-
-                  <p className="muted">
-                    An administrator must approve your application
-                    before login is enabled.
-                  </p>
-
-                  <div className="form-grid">
-                    {[
-                      "fullName",
-                      "guardianName",
-                      "mobile",
-                      "address",
-                      "schoolName",
-                      "schoolAddress"
-                    ].map(key => (
-                      <label key={key}>
-                        {
-                          ({
-                            fullName: "Student full name",
-                            guardianName: "Parent / guardian name",
-                            mobile: "Parent mobile number",
-                            address: "Residential address",
-                            schoolName: "School name",
-                            schoolAddress: "School address"
-                          } as Record<string, string>)[key]
-                        }
-
-                        <input
-                          type="text"
-                          value={form[key] || ""}
-                          onChange={e =>
-                            update(key, e.target.value)
-                          }
-                          required
-                          maxLength={
-                            key === "address" ||
-                            key === "schoolAddress"
-                              ? 300
-                              : key === "mobile"
-                                ? 20
-                                : 120
-                          }
-                        />
-                      </label>
-                    ))}
+                {mode === "student" && (
+                  <>
+                    <h2>Student Login</h2>
 
                     <label>
-                      Requested class
+                      Student ID
 
-                      <select
-                        value={form.gradeId || ""}
-                        onChange={e =>
-                          update("gradeId", e.target.value)
-                        }
-                      >
-                        <option value="">Select class</option>
-
-                        {GRADES.map(grade => (
-                          <option
-                            key={grade.id}
-                            value={grade.id}
-                          >
-                            {grade.label}
-                          </option>
-                        ))}
-                      </select>
+                      <input
+                        value={studentId}
+                        onChange={e => setStudentId(e.target.value)}
+                        autoComplete="username"
+                        placeholder="Enter your Student ID"
+                      />
                     </label>
-                  </div>
 
-                  <button
-                    disabled={busy}
-                    className="btn warm full"
-                    onClick={() =>
-                      run(async () => {
-                        const required = [
-                          "fullName",
-                          "guardianName",
-                          "mobile",
-                          "gradeId",
-                          "address",
-                          "schoolName",
-                          "schoolAddress"
-                        ];
+                    <label>
+                      Student PIN
 
-                        if (
-                          required.some(
-                            key => !form[key]?.trim()
-                          )
-                        ) {
-                          throw new Error(
-                            "Please complete all seven required fields."
+                      <div className="input-wrap">
+                        <input
+                          value={pin}
+                          onChange={e => setPin(e.target.value)}
+                          type={show ? "text" : "password"}
+                          inputMode="numeric"
+                          autoComplete="current-password"
+                          placeholder="Enter your PIN"
+                        />
+
+                        <button
+                          className="eye"
+                          onClick={() => setShow(!show)}
+                          type="button"
+                        >
+                          {show ? <EyeOff /> : <Eye />}
+                        </button>
+                      </div>
+                    </label>
+
+                    <button
+                      disabled={busy || !studentId || !pin}
+                      className="btn primary full"
+                      onClick={() =>
+                        run(async () => {
+                          const token = await studentLogin(
+                            studentId.trim(),
+                            pin
                           );
-                        }
 
-                        if (
-                          !/^\+?[0-9\s()-]{7,20}$/.test(
-                            form.mobile.trim()
-                          )
-                        ) {
-                          throw new Error(
-                            "Please enter a valid parent mobile number."
+                          if (!auth) {
+                            throw new Error(
+                              "Firebase is not configured."
+                            );
+                          }
+
+                          await signInWithCustomToken(auth, token);
+                        })
+                      }
+                    >
+                      {busy ? "Signing in…" : "SIGN IN"}
+                    </button>
+
+                    <button
+                      className="text-btn"
+                      onClick={() => setMode("forgot")}
+                    >
+                      Forgot PIN?
+                    </button>
+                  </>
+                )}
+
+                {/* ADMIN LOGIN */}
+
+                {mode === "admin" && (
+                  <>
+                    <h2>Administrator Login</h2>
+
+                    <label>
+                      Email address
+
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        autoComplete="username"
+                        placeholder="Admin email"
+                      />
+                    </label>
+
+                    <label>
+                      Password
+
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        autoComplete="current-password"
+                        placeholder="Password"
+                      />
+                    </label>
+
+                    <button
+                      disabled={busy || !email.trim() || !password}
+                      className="btn primary full"
+                      onClick={() =>
+                        run(async () => {
+                          if (!auth) {
+                            throw new Error(
+                              "Firebase is not configured."
+                            );
+                          }
+
+                          await signInWithEmailAndPassword(
+                            auth,
+                            email.trim().toLowerCase(),
+                            password
                           );
-                        }
+                        })
+                      }
+                    >
+                      {busy ? "Signing in…" : "SIGN IN"}
+                    </button>
 
-                        const result =
-                          await submitRegistration(form);
+                    <button
+                      className="text-btn"
+                      onClick={() => setMode("forgot")}
+                    >
+                      Forgot Password?
+                    </button>
+                  </>
+                )}
 
-                        setMsg(
-                          `Application submitted. Reference: ${result.reference}. Approval is required before access is granted.`
-                        );
+                {/* PASSWORD RECOVERY */}
 
-                        setForm({});
-                      })
-                    }
+                {mode === "forgot" && (
+                  <>
+                    <h2>Account Recovery</h2>
+
+                    <p className="muted">
+                      For administrator password recovery, enter the email
+                      registered with Firebase. Student PIN recovery must
+                      be completed by the school administrator after
+                      identity verification.
+                    </p>
+
+                    <label>
+                      Administrator email
+
+                      <input
+                        type="email"
+                        value={email}
+                        onChange={e => setEmail(e.target.value)}
+                        placeholder="Enter administrator email"
+                      />
+                    </label>
+
+                    <button
+                      disabled={busy || !email.trim()}
+                      className="btn primary full"
+                      onClick={() =>
+                        run(async () => {
+                          if (!auth) {
+                            throw new Error(
+                              "Firebase is not configured."
+                            );
+                          }
+
+                          await sendPasswordResetEmail(
+                            auth,
+                            email.trim().toLowerCase()
+                          );
+
+                          setMsg(
+                            "Password recovery email sent, if the account exists."
+                          );
+                        })
+                      }
+                    >
+                      SEND RESET EMAIL
+                    </button>
+                  </>
+                )}
+
+                {/* STUDENT REGISTRATION */}
+
+                {mode === "signup" && (
+                  <>
+                    <h2>Student Registration</h2>
+
+                    <p className="muted">
+                      An administrator must approve your application
+                      before login is enabled.
+                    </p>
+
+                    <div className="form-grid">
+                      {[
+                        "fullName",
+                        "guardianName",
+                        "mobile",
+                        "address",
+                        "schoolName",
+                        "schoolAddress"
+                      ].map(key => (
+                        <label key={key}>
+                          {
+                            ({
+                              fullName: "Student full name",
+                              guardianName: "Parent / guardian name",
+                              mobile: "Parent mobile number",
+                              address: "Residential address",
+                              schoolName: "School name",
+                              schoolAddress: "School address"
+                            } as Record<string, string>)[key]
+                          }
+
+                          <input
+                            type="text"
+                            value={form[key] || ""}
+                            onChange={e =>
+                              update(key, e.target.value)
+                            }
+                            required
+                            maxLength={
+                              key === "address" ||
+                              key === "schoolAddress"
+                                ? 300
+                                : key === "mobile"
+                                  ? 20
+                                  : 120
+                            }
+                          />
+                        </label>
+                      ))}
+
+                      <label>
+                        Requested class
+
+                        <select
+                          value={form.gradeId || ""}
+                          onChange={e =>
+                            update("gradeId", e.target.value)
+                          }
+                        >
+                          <option value="">Select class</option>
+
+                          {GRADES.map(grade => (
+                            <option
+                              key={grade.id}
+                              value={grade.id}
+                            >
+                              {grade.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <button
+                      disabled={busy}
+                      className="btn warm full"
+                      onClick={() =>
+                        run(async () => {
+                          // Prevent duplicate registration submissions.
+                          if (registrationLock.current) {
+                            return;
+                          }
+
+                          registrationLock.current = true;
+
+                          try {
+                            const required = [
+                              "fullName",
+                              "guardianName",
+                              "mobile",
+                              "gradeId",
+                              "address",
+                              "schoolName",
+                              "schoolAddress"
+                            ];
+
+                            if (
+                              required.some(
+                                key => !form[key]?.trim()
+                              )
+                            ) {
+                              throw new Error(
+                                "Please complete all seven required fields."
+                              );
+                            }
+
+                            if (
+                              !/^\+?[0-9\s()-]{7,20}$/.test(
+                                form.mobile.trim()
+                              )
+                            ) {
+                              throw new Error(
+                                "Please enter a valid parent mobile number."
+                              );
+                            }
+
+                            const result =
+                              await submitRegistration(form);
+
+                            // Save the actual reference returned by Firestore API.
+                            setRegistrationReference(result.reference);
+
+                            // Clear the submitted form.
+                            setForm({});
+                            setMsg("");
+
+                            // Show the separate success screen.
+                            setMode("registration-success");
+                          } finally {
+                            registrationLock.current = false;
+                          }
+                        })
+                      }
+                    >
+                      {busy ? "Submitting…" : "SUBMIT REGISTRATION"}
+                    </button>
+                  </>
+                )}
+
+                {/* ERROR AND RECOVERY MESSAGES */}
+
+                {msg && (
+                  <div
+                    className="notice error"
+                    role="alert"
                   >
-                    {busy ? "Submitting…" : "SUBMIT REGISTRATION"}
-                  </button>
-                </>
-              )}
-
-              {msg && (
-                <div
-                  className="notice error"
-                  role="alert"
-                >
-                  {msg}
-                </div>
-              )}
-            </>
-          )}
+                    {msg}
+                  </div>
+                )}
+              </>
+            )}
         </div>
       </section>
     </Page>

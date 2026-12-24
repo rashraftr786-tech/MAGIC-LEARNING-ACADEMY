@@ -57,7 +57,8 @@ type Mode =
   | "admin"
   | "signup"
   | "forgot"
-  | "diagnostics";
+  | "diagnostics"
+  | "registration-success";
 
 type TestStatus =
   | "PASS"
